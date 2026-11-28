@@ -14,6 +14,8 @@ Virtual hosting can be useful for serving more than one static website from the 
 
 By default, SWS will always serve files from the main `root` directory. If you configure virtual hosting and the "Host" header matches, SWS will instead look for files in an alternate root directory you specify.
 
+The `host` is matched as the [`host` of URL redirects](url-redirects.md#host): letter case is ignored, IPv6 addresses are compared by value, and a `host` without a port matches any port, while `sales.example.com:8080` matches only that port. SWS fails to start on an invalid `host`, including wildcards.
+
 ## Examples
 
 ```toml

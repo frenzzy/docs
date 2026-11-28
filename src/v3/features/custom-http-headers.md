@@ -29,11 +29,15 @@ A particular set of HTTP headers can only be applied when a `source` matches aga
 
 ### Source
 
-The source is a [Glob pattern](<https://en.wikipedia.org/wiki/Glob_(programming)>) that should match against the URI that is requesting a resource file.
+The source is a [Glob pattern](<https://en.wikipedia.org/wiki/Glob_(programming)>) that should match against the URI that is requesting a resource file. Unlike in [URL redirects](url-redirects.md), `*` also matches `/` here.
+
+An entry applies when its source matches the request path or the path of the file that answers the request. So `/dir/` gets the headers of `/dir/index.html` as well as those of `/dir/`, `/page` those of `/page.html`, and a [negotiated markdown](markdown-content-negotiation.md) variant those of its `.md` file. The `308` that adds a [trailing slash](trailing-slash-redirect.md) serves no file.
+
+Both paths are matched as SWS serves them, decoded and without empty or `.` segments, so `//a/./b` and `/a%2Fb` get the headers of `source = "/a/b"`. See [path matching](url-redirects.md#path-matching) for how to write spaces, non-ASCII and glob characters in a source.
 
 ### Headers
 
-A set of valid plain [HTTP headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers) to be applied.
+A set of valid plain [HTTP headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers) to be applied. An array sends the header once per value, for example `Link = ["</a.css>; rel=preload", "</b.js>; rel=preload"]`.
 
 ### Status
 
@@ -52,9 +56,9 @@ SWS validates the codes at startup and fails to start on an empty array or a cod
 An optional string that selects which responses the entry applies to:
 
 - `files` (default): responses of the static file handler only, including error responses such as `404 Not Found` and plain [URL rewrites](url-rewrites.md), which are served as files.
-- `all`: also the responses SWS returns before serving a file: [URL redirects](url-redirects.md), [URL rewrites](url-rewrites.md) with `redirect`, the [health endpoints](health-endpoint.md), the [metrics endpoint](metrics.md), CORS requests rejected with `403 Forbidden`, [Basic Authentication](basic-authentication.md) challenges, [maintenance mode](maintenance-mode.md) and `405 Method Not Allowed`.
+- `all`: also the responses SWS returns before serving a file: [URL redirects](url-redirects.md), the [health endpoints](health-endpoint.md), the [metrics endpoint](metrics.md), CORS requests rejected with `403 Forbidden`, [Basic Authentication](basic-authentication.md) challenges, [maintenance mode](maintenance-mode.md) and `405 Method Not Allowed`.
 
-These early responses serve no file, so `source` is matched against the request path as is. `scope` can be combined with `status`.
+These early responses serve no file, so `source` is matched against the request path only. `scope` can be combined with `status`.
 
 > [!WARNING] Broad patterns
 >

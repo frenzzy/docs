@@ -206,8 +206,6 @@ maintenance-mode-status = 503
 # [[advanced.rewrites]]
 # source = "**/*.{png,ico,gif}"
 # destination = "/assets/favicon.ico"
-## Optional redirection
-# redirect = 301
 
 # [[advanced.rewrites]]
 # source = "**/*.{jpg,jpeg}"

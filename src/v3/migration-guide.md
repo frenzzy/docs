@@ -175,6 +175,30 @@ v3 binds the default `--host ::` as a dual-stack socket, so it accepts IPv4 too 
 
 **Action:** If another service listens on `0.0.0.0` at the same port, SWS now fails with "address in use": change one of the ports, or add `--ipv6-only` to keep `::` IPv6-only as in v2. See [IPv6-Only Host](./features/ipv6-only.md).
 
+### 17. URL rewrites no longer redirect
+
+v3 removes the `redirect` key of `[[advanced.rewrites]]` and fails to start when a rule sets it.
+
+**Action:** Move such rules to `[[advanced.redirects]]` and set `kind` to `301` or `302`. See [URL Redirects](./features/url-redirects.md).
+
+### 18. Stricter rule sources and destinations
+
+Redirect, rewrite and custom header sources match the request path as it is served: decoded, without empty or `.` segments. SWS also validates rules at startup instead of answering `500` per request. See [path matching](./features/url-redirects.md#path-matching).
+
+- Invalid or wildcard `host` values, destinations with characters a URI only holds percent-encoded (such as a space or `|`), and placeholders before the destination path (`https://$1.example.org/`) fail at startup.
+- Rewrite destinations must be a `/` path or an absolute URI, without `#`.
+- Character classes that hold a space or another character paths spell encoded among other members (`[a b]`) fail at startup.
+- Sources written with `//`, a `.` segment or a needless escape no longer match.
+- A rule `host` with a port matches only that port, and a request path over 8 KiB answers `414` when rules are configured.
+
+**Action:** Fix the rules SWS reports at startup, percent-encode destinations, and write sources as the served path.
+
+### 19. A file requested as a directory answers `404`
+
+Earlier versions served `app.js` for `/app.js/`. v3 answers `404 Not Found`.
+
+**Action:** Usually none. Fix links that add a trailing slash to a file.
+
 ## Quick migration checklist
 
 1. **Port & root:** Add `--port 80` and `--root ./public` if you were relying on the defaults.
@@ -193,3 +217,6 @@ v3 binds the default `--host ::` as a dual-stack socket, so it accepts IPv4 too 
 14. **Cache-Control:** No action needed. HTML now gets `no-cache`.
 15. **Fallback page:** No action needed. Missing assets keep their `404`.
 16. **Dual-stack:** Make sure no other service uses the same port on `0.0.0.0`, or add `--ipv6-only`.
+17. **Rewrites:** Move rewrites with `redirect` to `[[advanced.redirects]]` with `kind`.
+18. **URL rules:** Fix the redirect, rewrite and header rules SWS reports at startup.
+19. **Trailing slash on files:** No action needed. `/file/` answers `404`.
