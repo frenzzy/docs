@@ -10,3 +10,7 @@ static-web-server \
     --root ./my-public-dir \
     --redirect-trailing-slash true
 ```
+
+When enabled, a request for a directory without a trailing slash, such as `/docs`, gets a `308 Permanent Redirect` to `/docs/`. This also applies to requests [rewritten](url-rewrites.md#trailing-slash-redirect) to a directory.
+
+A regular file requested with a trailing slash, such as `/app.js/`, answers `404 Not Found`.
