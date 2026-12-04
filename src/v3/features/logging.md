@@ -90,7 +90,11 @@ static-web-server -p 8788 -d ./public/ -g trace --log-format pretty --log-with-a
 
 ## Per-request logging
 
-When the level is `info` or lower, SWS logs one line per request with the `response` message, once the response body is sent or aborted. The line carries the request method, the path and query as sent by the client (before [URL Rewrites](./url-rewrites)), the response status, the number of body bytes sent, the duration and the `User-Agent` header, including for responses that end the request early, such as redirects or `405 Method Not Allowed`. Requests to the [health endpoints](./health-endpoint.md) (`/livez` and `/readyz`) are logged at `debug` level instead, to avoid noise from frequent probes.
+When the level is `info` or lower, SWS logs one `response` line per request, once the response body is sent or aborted. This includes responses that end the request early, such as redirects or `405 Method Not Allowed`. Requests to the [health endpoints](./health-endpoint.md) (`/livez` and `/readyz`) are logged at `debug` level instead, and no line is logged when SWS fails to build a response.
+
+```sh
+curl "http://localhost:8080/index.html?v=2"
+```
 
 ```json
 {
@@ -98,35 +102,54 @@ When the level is `info` or lower, SWS logs one line per request with the `respo
   "level": "INFO",
   "message": "response",
   "http.request.method": "GET",
-  "url.path": "/missing.css",
-  "http.response.status_code": 404,
-  "http.response.body.size": 153,
+  "url.path": "/index.html",
+  "url.query": "v=2",
+  "http.response.status_code": 200,
+  "http.response.body.size": 1250,
   "duration": 0.000412,
   "user_agent.original": "curl/8.7.1",
   "target": "static_web_server::log_addr"
 }
 ```
 
-The field names follow the OpenTelemetry [semantic conventions for HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/#http-server), so a collector can read them without renaming. `duration` keeps its SWS name, since the conventions define no log attribute for it:
+The field names follow the OpenTelemetry [semantic conventions for HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/#http-server), so a log collector can map them without renaming. Only `duration` is specific to SWS. Fields without a value are omitted.
 
-| Field                          | Value                                                                                                                                                                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `http.request.method`          | Request method, e.g. `GET`. A method other than `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT` and `TRACE` (method names are case-sensitive) is logged as `_OTHER`                                                               |
-| `http.request.method_original` | Request method as sent by the client, only when `http.request.method` is `_OTHER`, e.g. `PROPFIND`                                                                                                                                                      |
-| `url.path`                     | Path of the request URI as sent by the client, without scheme, authority or query, the same as `%{uri}` up to the first `?`. For a `CONNECT` request, the authority-form target, e.g. `example.com:443`                                                 |
-| `url.query`                    | Query of the request URI, without the leading `?`, logged as received. Omitted when the URI has no query or an empty one                                                                                                                                |
-| `http.response.status_code`    | Response status code                                                                                                                                                                                                                                    |
-| `http.response.body.size`      | Number of response body bytes sent, the same as `%{bytes}` (`0` instead of `-` for an empty body). Omitted for `HEAD`, `204` and `304` responses, which send no body                                                                                    |
-| `duration`                     | Time from the start of request handling until the response body is finished, in seconds with microsecond precision, the same value as `%{duration}`                                                                                                     |
-| `user_agent.original`          | `User-Agent` header. Bytes that are not valid UTF-8 are replaced with `U+FFFD`, and a value longer than 4096 UTF-8 bytes (counted before JSON escaping) is cut on a character boundary and ends with `...`. Omitted when the header is missing or empty |
-| `client.address`               | Client IP address, see [Client addresses](#client-addresses). Omitted unless one of its options is enabled                                                                                                                                              |
-| `network.peer.address`         | IP address of the peer of the connection, with `--log-remote-address` only                                                                                                                                                                              |
+| Field                          | Value                                                                                                                                               | Example         |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `http.request.method`          | Request method. `_OTHER` for a method other than `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT` and `TRACE` (case-sensitive) | `GET`           |
+| `http.request.method_original` | Method as sent by the client, only when `http.request.method` is `_OTHER`                                                                           | `PROPFIND`      |
+| `url.path`                     | Path as sent by the client, before [URL Rewrites](./url-rewrites)                                                                                   | `/index.html`   |
+| `url.query`                    | Query as sent by the client, without the `?`. Omitted when empty                                                                                    | `v=2`           |
+| `http.response.status_code`    | Response status code                                                                                                                                | `200`           |
+| `http.response.body.size`      | Response body bytes sent, after compression. Omitted for `HEAD`, `204` and `304`, which send no body                                                | `1250`          |
+| `duration`                     | Seconds from the start of the request until the body is sent, with microsecond precision                                                            | `0.000412`      |
+| `user_agent.original`          | `User-Agent` header, cut to 4096 bytes and ending with `...` when longer                                                                            | `curl/8.7.1`    |
+| `client.address`               | Client IP address, see [Client addresses](#client-addresses)                                                                                        | `203.0.113.195` |
+| `network.peer.address`         | IP address of the connection peer, with `--log-remote-address` only                                                                                 | `127.0.0.1`     |
 
-No line is logged when SWS fails to build a response. The `trace_id`, `span_id` and `trace_flags` fields are added when [trace context logging](#logging-trace-context) is enabled. Fields without a value are omitted. The `message` (`response`) and the `target` (`static_web_server::log_addr`) of the line stay the same, so filters on them keep matching.
+The `pretty` [log format](#log-format) uses the same names, e.g. `http.request.method="GET"`. With [trace context logging](#logging-trace-context), the `trace_id`, `span_id` and `trace_flags` fields are added.
 
-The `pretty` [log format](#log-format) uses the same field names, e.g. `http.request.method="GET"`.
+A method outside the list above, e.g. `curl -X PROPFIND http://localhost:8080/`, is logged as:
 
-The `404` and other `4xx`/`5xx` responses also log a `WARN` line with the `static_web_server::error_page` target. It carries the `http.request.method` (and `http.request.method_original`), `url.path`, `url.query` and `http.response.status_code` fields, split from the URI the same way as on the `response` line but after [URL Rewrites](./url-rewrites), plus `error`, the reason phrase of the status:
+```json
+{
+  "timestamp": "2026-05-29T23:43:47.151533+02:00",
+  "level": "INFO",
+  "message": "response",
+  "http.request.method": "_OTHER",
+  "http.request.method_original": "PROPFIND",
+  "url.path": "/",
+  "http.response.status_code": 405,
+  "http.response.body.size": 330,
+  "duration": 0.000222,
+  "user_agent.original": "curl/8.7.1",
+  "target": "static_web_server::log_addr"
+}
+```
+
+### Error responses
+
+`4xx` and `5xx` responses also log a `WARN` line with the `static_web_server::error_page` target. It has the method, URL and status fields of the `response` line, plus `error` with the reason phrase. Its `url.path` and `url.query` are taken after [URL Rewrites](./url-rewrites).
 
 ```json
 {
@@ -142,36 +165,60 @@ The `404` and other `4xx`/`5xx` responses also log a `WARN` line with the `stati
 
 ### Client addresses
 
-No address is logged by default. The options below add them, and IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`), as seen on the default dual-stack `::` listener, are logged as IPv4 (`a.b.c.d`), in the JSON fields and in the `%{remote_addr}`, `%{x_real_ip}` and `%{forwarded_for}` [access log tokens](#tokens) alike.
+No address is logged by default. `client.address` is the first one available of:
 
-`client.address` is the first address available, in this order:
-
-1. The `X-Forwarded-For` client, with `--log-forwarded-for`, for requests from a [trusted proxy](#trusted-proxies).
-2. The `X-Real-IP` address, with `--log-x-real-ip`, for requests from a [trusted proxy](#trusted-proxies).
+1. The `X-Forwarded-For` client, with `--log-forwarded-for`, from a [trusted proxy](#trusted-proxies).
+2. The `X-Real-IP` address, with `--log-x-real-ip`, from a [trusted proxy](#trusted-proxies).
 3. The remote address of the connection, with `--log-remote-address`.
 
-`network.peer.address` is the remote address of the connection, with `--log-remote-address` only. Behind a proxy, it is the address of the proxy.
+`network.peer.address` is always the remote address of the connection, with `--log-remote-address` only. Behind a proxy, it is the proxy.
+
+For example, with `--trusted-proxies "::1"` and a client `203.0.113.195`:
+
+| Options                                    | Request                                               | `client.address` | `network.peer.address` |
+| ------------------------------------------ | ----------------------------------------------------- | ---------------- | ---------------------- |
+| `--log-remote-address`                     | direct from `192.168.1.126`                           | `192.168.1.126`  | `192.168.1.126`        |
+| `--log-forwarded-for`                      | from `::1` with `X-Forwarded-For: 203.0.113.195`      | `203.0.113.195`  | (none)                 |
+| `--log-forwarded-for --log-remote-address` | from `::1` with `X-Forwarded-For: 203.0.113.195`      | `203.0.113.195`  | `::1`                  |
+| `--log-x-real-ip`                          | from `::1` with `X-Real-IP: 203.0.113.195`            | `203.0.113.195`  | (none)                 |
+| `--log-forwarded-for`                      | from `127.0.0.1` (not trusted) with `X-Forwarded-For` | (none)           | (none)                 |
+| `--log-forwarded-for --log-remote-address` | from `127.0.0.1` (not trusted) with `X-Forwarded-For` | `127.0.0.1`      | `127.0.0.1`            |
+
+IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`), as seen on the default dual-stack `::` listener, are logged as IPv4 (`a.b.c.d`), also in the `%{remote_addr}`, `%{x_real_ip}` and `%{forwarded_for}` [access log tokens](#tokens).
 
 ## Log Remote Addresses
 
-SWS adds the client's _Remote Address (IP)_ to each request log.
-
-This feature is disabled by default. Enable it with the boolean `--log-remote-address` option or the equivalent [SERVER_LOG_REMOTE_ADDRESS](./../configuration/env#server-log-remote-address) env. When enabled, request logs include the `network.peer.address` field, and the `client.address` field unless a proxy header gives the client (see [Client addresses](#client-addresses)).
+Enable it with the boolean `--log-remote-address` option or the equivalent [SERVER_LOG_REMOTE_ADDRESS](./../configuration/env#server-log-remote-address) env. Disabled by default. The remote address is logged as `network.peer.address`, and as `client.address` when no proxy header gives one.
 
 ```sh
 static-web-server -a "0.0.0.0" -p 8080 -d docker/public/ -g info --log-remote-address=true
 ```
 
 ```json
-{"timestamp":"2026-05-29T23:43:47.071681+02:00","level":"INFO","message":"log requests with remote IP addresses","enabled":true,"target":"static_web_server::log_addr"}
-{"timestamp":"2026-05-29T23:43:47.151533+02:00","level":"INFO","message":"response","http.request.method":"GET","url.path":"/","http.response.status_code":200,"http.response.body.size":1250,"duration":0.000412,"user_agent.original":"curl/8.7.1","client.address":"192.168.1.126","network.peer.address":"192.168.1.126","target":"static_web_server::log_addr"}
+{
+  "timestamp": "2026-05-29T23:43:47.151533+02:00",
+  "level": "INFO",
+  "message": "response",
+  "http.request.method": "GET",
+  "url.path": "/",
+  "http.response.status_code": 200,
+  "http.response.body.size": 1250,
+  "duration": 0.000412,
+  "user_agent.original": "curl/8.7.1",
+  "client.address": "192.168.1.126",
+  "network.peer.address": "192.168.1.126",
+  "target": "static_web_server::log_addr"
+}
 ```
 
 ## Logging Client IP from X-Real-IP header
 
-Some upstream proxies report the client's real IP address in the `X-Real-IP` header.
+Some proxies send the client IP in the `X-Real-IP` header. Enable it with the `--log-x-real-ip` option or the equivalent [SERVER_LOG_X_REAL_IP](../configuration/env#server-log-x-real-ip) env. For requests from a [trusted proxy](#trusted-proxies), the header is logged as `client.address`, unless `--log-forwarded-for` gives one. A value that is not an IP address is ignored.
 
-Enable logging of the `X-Real-IP` header with the `--log-x-real-ip` option or the equivalent [SERVER_LOG_X_REAL_IP](../configuration/env#server-log-x-real-ip) env. When enabled, requests from a [trusted proxy](#trusted-proxies) log the header as the `client.address` field, unless `--log-forwarded-for` gives one.
+```sh
+static-web-server -p 8080 -d docker/public/ -g info --log-x-real-ip --trusted-proxies "::1"
+curl "http://[::1]:8080" --header "X-Real-IP: 203.0.113.195"
+```
 
 ```json
 {
@@ -188,10 +235,6 @@ Enable logging of the `X-Real-IP` header with the `--log-x-real-ip` option or th
   "target": "static_web_server::log_addr"
 }
 ```
-
-If the value of the `X-Real-IP` header does not parse as an IP address, it is not logged.
-
-The header is logged only for requests from a [trusted proxy](#trusted-proxies).
 
 ## Trusted proxies
 
@@ -201,31 +244,15 @@ The list is empty by default, which trusts no one: the headers are never logged 
 
 ## Logging Client IP from X-Forwarded-For header
 
-When SWS runs behind a reverse proxy, the remote address of the connection is the proxy's IP address, not the client's. The proxy can be configured to send the [X-Forwarded-For header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For), a comma-separated list of IP addresses that starts with the _real remote client IP_ followed by intermediate proxies.
+Behind a reverse proxy, the remote address of the connection is the proxy, not the client. The proxy can send the [X-Forwarded-For header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For), a comma-separated list that starts with the client IP followed by intermediate proxies.
 
-Enable logging of the real remote IP with the `--log-forwarded-for` option or the equivalent [SERVER_LOG_FORWARDED_FOR](../configuration/env#server-log-forwarded-for) env. Requests from a [trusted proxy](#trusted-proxies) with a correctly formatted `X-Forwarded-For` header then log the client address as the `client.address` field, ahead of `X-Real-IP` and the remote address.
-
-Command used for the following examples:
+Enable it with the `--log-forwarded-for` option or the equivalent [SERVER_LOG_FORWARDED_FOR](../configuration/env#server-log-forwarded-for) env. For requests from a [trusted proxy](#trusted-proxies), the client address is the rightmost entry of the header that is not a trusted proxy, logged as `client.address`. List intermediate proxies in `--trusted-proxies` too:
 
 ```sh
-static-web-server -a "::" --log-forwarded-for=true --trusted-proxies="::1,2001:db8:85a3:8d3:1319:8a2e:370:7348" -p 8080 -d docker/public/ -g info
-```
-
-Look for these lines in the log output:
-
-```json
-{"timestamp":"2026-05-29T23:43:47.071681+02:00","level":"INFO","message":"log level","log_level":"info","target":"static_web_server::server"}
-{"timestamp":"2026-05-29T23:43:47.071700+02:00","level":"INFO","message":"log X-Forwarded-For header","enabled":true,"target":"static_web_server::log_addr"}
-{"timestamp":"2026-05-29T23:43:47.071710+02:00","level":"INFO","message":"trusted IPs for X-Real-IP and X-Forwarded-For","trusted_proxies":"[::1, 2001:db8:85a3:8d3:1319:8a2e:370:7348]","target":"static_web_server::log_addr"}
-```
-
-Simulate a request from behind a reverse proxy with an additional intermediate proxy, `2001:db8:85a3:8d3:1319:8a2e:370:7348`, which is also listed in `--trusted-proxies`:
-
-```sh
+static-web-server -a "::" -p 8080 -d docker/public/ -g info --log-forwarded-for \
+    --trusted-proxies "::1,2001:db8:85a3:8d3:1319:8a2e:370:7348"
 curl "http://[::1]:8080" --header "X-Forwarded-For: 203.0.113.195, 2001:db8:85a3:8d3:1319:8a2e:370:7348"
 ```
-
-The request log includes the `client.address` field:
 
 ```json
 {
@@ -243,57 +270,7 @@ The request log includes the `client.address` field:
 }
 ```
 
----
-
-If the request comes from `127.0.0.1` instead:
-
-```sh
-curl "http://127.0.0.1:8080" --header "X-Forwarded-For: 203.0.113.195, 2001:db8:85a3:8d3:1319:8a2e:370:7348"
-```
-
-the log omits `client.address`:
-
-```json
-{
-  "timestamp": "2026-05-29T23:43:47.151533+02:00",
-  "level": "INFO",
-  "message": "response",
-  "http.request.method": "GET",
-  "url.path": "/",
-  "http.response.status_code": 200,
-  "http.response.body.size": 1250,
-  "duration": 0.000412,
-  "user_agent.original": "curl/8.7.1",
-  "target": "static_web_server::log_addr"
-}
-```
-
-`127.0.0.1` is not in `trusted_proxies`, so the header is not logged. With `--log-remote-address` as well, `client.address` would be `127.0.0.1`, the remote address. To log both the proxy address and the real remote address, set both `--log-remote-address` and `--log-forwarded-for`: the proxy is then logged as `network.peer.address`.
-
----
-
-SWS parses the `X-Forwarded-For` header and ignores an invalid client IP to prevent log poisoning attacks. In that case the header is not logged.
-
-Example from above, but with an invalid header:
-
-```sh
-curl "http://[::1]:8080" --header "X-Forwarded-For: <iframe src=//malware.attack>"
-```
-
-```json
-{
-  "timestamp": "2026-05-29T23:43:47.151533+02:00",
-  "level": "INFO",
-  "message": "response",
-  "http.request.method": "GET",
-  "url.path": "/",
-  "http.response.status_code": 200,
-  "http.response.body.size": 1250,
-  "duration": 0.000412,
-  "user_agent.original": "curl/8.7.1",
-  "target": "static_web_server::log_addr"
-}
-```
+The same request from `127.0.0.1`, which is not a trusted proxy, or with an invalid header such as `X-Forwarded-For: <iframe src=//malware.attack>`, logs no `client.address`. SWS parses the header and ignores invalid addresses to prevent log poisoning. Add `--log-remote-address` to log the proxy as `network.peer.address`.
 
 ## Access Log Format
 

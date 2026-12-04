@@ -101,7 +101,7 @@ v2 only had `--log-with-ansi` (a boolean for ANSI colours on stderr). v3 adds:
 
 v3 defaults to **structured JSON** output on stderr, no colours, machine-parseable. This is a visible change from v2's plain text output.
 
-At the `info` level, SWS also logs one `response` line per request, with the response status, once the response is sent. See [Per-request logging](./features/logging.md#per-request-logging).
+At the `info` level, SWS also logs one `response` line per request once the response is sent, with OpenTelemetry field names such as `http.request.method`, `url.path` and `http.response.status_code`. See [Per-request logging](./features/logging.md#per-request-logging).
 
 **Action:** If you want the old human-readable stderr output, set `--log-format pretty` (and optionally `--log-with-ansi true`). No env var changes needed for existing deployments unless you were relying on the old default format.
 
